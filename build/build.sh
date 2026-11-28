@@ -28,6 +28,8 @@ rm -rf "$BUILD"
   -DCMAKE_CXX_COMPILER_AR="$CL/bin/llvm-ar" \
   -DCMAKE_C_COMPILER_RANLIB="$CL/bin/llvm-ranlib" \
   -DCMAKE_CXX_COMPILER_RANLIB="$CL/bin/llvm-ranlib" \
+  -DCMAKE_AR="$CL/bin/llvm-ar" \
+  -DCMAKE_RANLIB="$CL/bin/llvm-ranlib" \
   -DCMAKE_EXE_LINKER_FLAGS="-L$CL/lib -Wl,-hidden-lrecaulk" \
   -DPROSPERO_DEPS=FETCH \
   -DPROSPERO_SDL3_LOCAL=ON \
