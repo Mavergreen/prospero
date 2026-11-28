@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- builds and tests Prospero for x86_64 Mac OS X 10.9
+# platform: host-agnostic -- cross-builds Prospero for x86_64 Mac OS X 10.9
 set -eu
 MAVERICKS_ROOT="${MAVERICKS_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"; export MAVERICKS_ROOT
 . "$MAVERICKS_ROOT/build/lib.sh"
@@ -9,7 +9,11 @@ sh "$SHIPYARD/apply_patches.sh" "$SRC" "$MAVERICKS_ROOT/patches" >&2
 sh "$MAVERICKS_ROOT/build/fetch-deps.sh" "$SRC" >&2
 SDL="$(sh "$MAVERICKS_ROOT/build/fetch-sdl3.sh")"
 CL="$(sh "$MAVERICKS_ROOT/build/fetch-clang22.sh")"
-SC="$(command -v shipyard-cmake || echo /usr/local/mavergreen/bin/shipyard-cmake)"
+if [ "$(uname -s)" = Linux ]; then
+  SC="$(command -v cmake)" || { echo "build: no cmake on PATH" >&2; exit 1; }
+else
+  SC="$(command -v shipyard-cmake || echo /usr/local/mavergreen/bin/shipyard-cmake)"
+fi
 SY="$(dirname "$SHIPYARD")"
 BUILD="$ROOT/build"
 rm -rf "$BUILD"
@@ -32,6 +36,7 @@ rm -rf "$BUILD"
   -DCMAKE_RANLIB="$CL/bin/llvm-ranlib" \
   -DCMAKE_EXE_LINKER_FLAGS="-L$CL/lib -Wl,-hidden-lrecaulk" \
   -DPROSPERO_DEPS=FETCH \
+  -DPROSPERO_CROSS_TESTS=ON \
   -DPROSPERO_SDL3_LOCAL=ON \
   -DSDL3_DIR="$SDL/lib/cmake/SDL3" \
   -DPROSPERO_BUNDLE_ID=dev.mavergreen.prospero >&2

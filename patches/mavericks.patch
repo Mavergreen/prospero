@@ -24,7 +24,33 @@ index d67f7fd..7b46102 100644
  if(WIN32)
    # A zero PE timestamp, as w64devkit's ld writes by default, rather than
    # the link time, so the same sources link the same program with any
-@@ -395,7 +398,6 @@ if(APPLE AND PROSPERO_GUI)
+@@ -346,10 +349,15 @@ if(APPLE)
+   else()
+     set(prospero_signopts --timestamp=none)
+   endif()
++  find_program(prospero_codesign codesign)
++  if(NOT prospero_codesign)
++    message(STATUS "codesign is unavailable; the x86_64 Mavericks build will be unsigned")
++    set(prospero_codesign ${CMAKE_COMMAND} -E true)
++  endif()
+ endif()
+ if(APPLE AND PROSPERO_SIGN_IDENTITY)
+   add_custom_command(TARGET prospero POST_BUILD
+-    COMMAND codesign --force ${prospero_signopts}
++    COMMAND ${prospero_codesign} --force ${prospero_signopts}
+             --sign ${PROSPERO_SIGN_IDENTITY} $<TARGET_FILE:prospero>
+     VERBATIM
+   )
+@@ -371,7 +379,7 @@ if(APPLE)
+   # A fixed identifier too, which the grants name when it runs as its
+   # own responsible process, rather than one made from its file name
+   add_custom_command(TARGET prospero-desktop POST_BUILD
+-    COMMAND codesign --force ${prospero_signopts}
++    COMMAND ${prospero_codesign} --force ${prospero_signopts}
+             --identifier ${prospero_desktop_id}
+             --sign ${prospero_sign} $<TARGET_FILE:prospero-desktop>
+     VERBATIM
+@@ -395,7 +403,6 @@ if(APPLE AND PROSPERO_GUI)
              Prospero.app/Contents/Resources
      COMMAND ${CMAKE_COMMAND} -E copy_if_different
              ${CMAKE_BINARY_DIR}/Info.plist Prospero.app/Contents/Info.plist
@@ -32,6 +58,15 @@ index d67f7fd..7b46102 100644
      COMMAND ${CMAKE_COMMAND} -E copy_if_different
              ${PROJECT_SOURCE_DIR}/assets/prospero.icns
              Prospero.app/Contents/Resources/prospero.icns
+@@ -403,7 +410,7 @@ if(APPLE AND PROSPERO_GUI)
+             $<TARGET_FILE:prospero-desktop> Prospero.app/Contents/MacOS/prospero-desktop
+     COMMAND ${CMAKE_COMMAND} -E copy
+             $<TARGET_FILE:prospero> Prospero.app/Contents/MacOS/prospero
+-    COMMAND codesign --force ${prospero_signopts} --sign ${prospero_sign} Prospero.app
++    COMMAND ${prospero_codesign} --force ${prospero_signopts} --sign ${prospero_sign} Prospero.app
+     DEPENDS prospero prospero-desktop ${CMAKE_BINARY_DIR}/Info.plist
+             ${PROJECT_SOURCE_DIR}/assets/prospero.icns
+     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 diff --git a/assets/Info.plist b/assets/Info.plist
 index 52622b5..350a566 100644
 --- a/assets/Info.plist

@@ -21,14 +21,14 @@
 
 ## Conformance deviations
 
-- macos-runner:release.yml:build: upstream's bundle build uses Apple's codesign for stable privacy-grant identities; exit: a Shipyard portable ad-hoc signer
 - no-standalone:prospero: the app requires the installed SDL3 product, so only the package can enforce its runtime prerequisite
 
 ## Build and runtime verification
 
 The release build uses Prospero's stable community edition, x86_64 only. The
-compatibility gate checks its app executable and desktop helper, then runs the
-unit, font, desktop-unit, Ariel-unit, and Ariel-fuzz tests. Release CI installs
-both SDL3 and Prospero in a Mavericks VM, checks the installed version, launches
-the GUI in a login session, and exercises the updater.
+Linux compatibility gate checks its app executable, desktop helper, and
+cross-built unit, font, desktop-unit, Ariel-unit, and Ariel-fuzz test programs.
+Release CI installs both SDL3 and Prospero in a Mavericks VM, runs those test
+programs, checks the installed version, launches the GUI in a login session, and
+exercises the updater.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- validates Prospero's app, imports and deterministic upstream tests
+# platform: host-agnostic -- validates the app and runs target binaries when the host is macOS
 set -eu
 APP=${1:?usage: gate.sh APP BUILD-DIR SDL3-PREFIX}
 BUILD=${2:?usage: gate.sh APP BUILD-DIR SDL3-PREFIX}
@@ -18,7 +18,14 @@ for bin in "$MAIN" "$HELPER"; do
   [ -z "$bad" ] || { printf 'gate: non-system dependencies in %s:\n%s\n' "$bin" "$bad" >&2; exit 1; }
 done
 $OTOOL -L "$MAIN" | grep -q '/usr/local/mavergreen/sdl3/lib/libSDL3.0.dylib' || { echo "gate: main executable does not use Mavergreen SDL3" >&2; exit 1; }
-DYLD_LIBRARY_PATH="$SDL/lib" "$MAIN" --version | grep -q "prospero $(upstream_version)" || { echo "gate: version output is wrong" >&2; exit 1; }
-DYLD_LIBRARY_PATH="$SDL/lib" shipyard-ctest --test-dir "$BUILD" --output-on-failure -R '^(unit|fonts|desktop_unit|ariel_unit|ariel_fuzz)$'
-echo "gate: Prospero app shape and deterministic tests clean" >&2
+for testbin in prospero_test prospero_fonttest prospero-desktop-test ariel/ariel_test ariel/ariel_fuzzcheck; do
+  [ -x "$BUILD/$testbin" ] || { echo "gate: cross-test binary is missing: $testbin" >&2; exit 1; }
+done
+if [ "$(uname -s)" = Darwin ]; then
+  DYLD_LIBRARY_PATH="$SDL/lib" "$MAIN" --version | grep -q "prospero $(upstream_version)" || { echo "gate: version output is wrong" >&2; exit 1; }
+  DYLD_LIBRARY_PATH="$SDL/lib" shipyard-ctest --test-dir "$BUILD" --output-on-failure -R '^(unit|fonts|desktop_unit|ariel_unit|ariel_fuzz)$'
+  echo "gate: Prospero app shape and deterministic tests clean" >&2
+else
+  echo "gate: Prospero app shape and cross-test binaries clean; execution is deferred to the Mavericks VM" >&2
+fi
 

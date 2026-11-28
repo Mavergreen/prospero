@@ -15,7 +15,9 @@ by Prospero's author.
 
 ## Building
 
-The build uses Mavergreen's pinned clang22, MacOSX10.9 SDK, and SDL3 product.
+The GitHub release build runs on Linux and cross-compiles with Mavergreen's
+pinned clang22, MacOSX10.9 SDK, and SDL3 product. The resulting test programs
+and package are then exercised in a Mavericks VM.
 For local development before the pinned SDL3 release exists, point at a tested
 staging prefix:
 

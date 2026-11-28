@@ -2,7 +2,7 @@ name: release
 
 on:
   push:
-    branches: [main]
+    branches-ignore: ['renovate/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -67,14 +67,18 @@ jobs:
 
   build:
     needs: version-check
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: Mavergreen/shipyard/.github/actions/install@v1
-      - name: Build out of tree
-        run: echo "MAVERICKS_BUILD_ROOT=$RUNNER_TEMP/mm-build" >> "$GITHUB_ENV"
+      - name: Build out of tree with a runner-local toolchain
+        run: |
+          echo "MAVERICKS_BUILD_ROOT=$RUNNER_TEMP/mm-build" >> "$GITHUB_ENV"
+          echo "MAVERGREEN_CLANG22_CACHE=$RUNNER_TEMP/mavergreen-clang22" >> "$GITHUB_ENV"
+      - name: Install the package-inspection tool
+        run: command -v cpio || { sudo apt-get update -qq && sudo apt-get install -y -qq cpio; }
       - name: Pin the resolved package version
         run: printf '%s\n' "${{ needs.version-check.outputs.version }}" > VERSION
       - name: Record the pre-build tree
@@ -85,6 +89,11 @@ jobs:
           app="$(sh build/build.sh)"
           [ -x "$app/Contents/MacOS/prospero" ] || { echo "::error::build.sh did not print a Prospero app"; exit 1; }
           echo "APP=$app" >> "$GITHUB_ENV"
+      - name: Stage cross-built tests for Mavericks
+        run: |
+          set -eu
+          staged="$(sh build/stage-cross-tests.sh "$(dirname "$APP")" "$RUNNER_TEMP/prospero-cross-tests")"
+          tar -cf "$RUNNER_TEMP/prospero-cross-tests.tar" -C "$(dirname "$staged")" "$(basename "$staged")"
       - name: Build the updater
         run: |
           set -eu
@@ -148,6 +157,11 @@ jobs:
             dist/build-info-*.txt
             dist/RELEASE_NOTES.md
             dist/*.xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: prospero-cross-tests
+          if-no-files-found: error
+          path: ${{ runner.temp }}/prospero-cross-tests.tar
       - name: The build did not modify the source tree
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
 
@@ -165,6 +179,10 @@ jobs:
       - uses: Mavergreen/shipyard/.github/actions/install@v1
       - uses: actions/download-artifact@v8
         with: { name: prospero, path: dist }
+      - uses: actions/download-artifact@v8
+        with: { name: prospero-cross-tests, path: cross-tests }
+      - name: Unpack the cross-built tests
+        run: tar -xf cross-tests/prospero-cross-tests.tar -C cross-tests
       - name: Fetch the pinned SDL3 package
         run: |
           set -eu
@@ -178,6 +196,7 @@ jobs:
           image-key: ${{ secrets.MAVERICKS_VM_KEY }}
           envs: PROSPERO_FULL_VERSION
           copyback: false
+          aqua-session: true
           run: |
             set -eu
             sw_vers
@@ -190,6 +209,7 @@ jobs:
             sudo installer -pkg "dist/sdl3-$SDLV.pkg" -target /
             sudo installer -pkg "dist/prospero-$PROSPERO_FULL_VERSION.pkg" -target /
             /usr/local/bin/mavergreen check
+            sh tests/cross-on-target.sh cross-tests/prospero-cross-tests
             sh tests/on-target.sh "$PROSPERO_FULL_VERSION"
             sh build/launch-updater.sh
 
