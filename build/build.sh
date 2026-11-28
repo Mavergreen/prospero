@@ -9,11 +9,7 @@ sh "$SHIPYARD/apply_patches.sh" "$SRC" "$MAVERICKS_ROOT/patches" >&2
 sh "$MAVERICKS_ROOT/build/fetch-deps.sh" "$SRC" >&2
 SDL="$(sh "$MAVERICKS_ROOT/build/fetch-sdl3.sh")"
 CL="$(sh "$MAVERICKS_ROOT/build/fetch-clang22.sh")"
-if [ "$(uname -s)" = Linux ]; then
-  SC="$(command -v cmake)" || { echo "build: no cmake on PATH" >&2; exit 1; }
-else
-  SC="$(command -v shipyard-cmake || echo /usr/local/mavergreen/bin/shipyard-cmake)"
-fi
+SC="$(command -v shipyard-cmake || echo /usr/local/mavergreen/bin/shipyard-cmake)"
 SY="$(dirname "$SHIPYARD")"
 BUILD="$ROOT/build"
 rm -rf "$BUILD"
@@ -34,7 +30,6 @@ rm -rf "$BUILD"
   -DCMAKE_CXX_COMPILER_RANLIB="$CL/bin/llvm-ranlib" \
   -DCMAKE_AR="$CL/bin/llvm-ar" \
   -DCMAKE_RANLIB="$CL/bin/llvm-ranlib" \
-  -DCMAKE_EXE_LINKER_FLAGS="-L$CL/lib -Wl,-hidden-lrecaulk" \
   -DPROSPERO_DEPS=FETCH \
   -DPROSPERO_CROSS_TESTS=ON \
   -DPROSPERO_SDL3_LOCAL=ON \
