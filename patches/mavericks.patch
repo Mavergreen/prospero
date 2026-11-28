@@ -1,0 +1,238 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d67f7fd..7b46102 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -40,9 +40,9 @@ set(PROSPERO_ENGINES_ZIP "" CACHE FILEPATH
+ # The cached value may name variables, as ${PROJECT_VERSION}, expanded here
+ string(CONFIGURE "${PROSPERO_ENGINES_ZIP}" PROSPERO_ENGINES_ZIP)
+ if(PROSPERO_EDITION STREQUAL "community")
+-  set(prospero_display_name "Prospero Community Edition")
++  set(prospero_display_name "Mavericks Prospero")
+ elseif(PROSPERO_EDITION STREQUAL "itch")
+-  set(prospero_display_name "Prospero")
++  set(prospero_display_name "Mavericks Prospero")
+   if(NOT PROSPERO_GUI)
+     message(FATAL_ERROR "the itch edition is a GUI build")
+   endif()
+@@ -289,6 +289,9 @@ else()
+   endif()
+ endif()
+ target_link_libraries(prospero PRIVATE prospero_core_flags wuffs)
++if(APPLE AND PROSPERO_GUI)
++  target_link_libraries(prospero PRIVATE "-framework AppKit")
++endif()
+ if(WIN32)
+   # A zero PE timestamp, as w64devkit's ld writes by default, rather than
+   # the link time, so the same sources link the same program with any
+@@ -395,7 +398,6 @@ if(APPLE AND PROSPERO_GUI)
+             Prospero.app/Contents/Resources
+     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+             ${CMAKE_BINARY_DIR}/Info.plist Prospero.app/Contents/Info.plist
+-    COMMAND sh -c "plutil -replace CFBundleVersion -string \"$(date +%s)\" Prospero.app/Contents/Info.plist"
+     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+             ${PROJECT_SOURCE_DIR}/assets/prospero.icns
+             Prospero.app/Contents/Resources/prospero.icns
+diff --git a/assets/Info.plist b/assets/Info.plist
+index 52622b5..350a566 100644
+--- a/assets/Info.plist
++++ b/assets/Info.plist
+@@ -11,11 +11,13 @@
+     <key>CFBundleIdentifier</key>
+     <string>@prospero_bundle_id@</string>
+     <key>CFBundleName</key>
+-    <string>Prospero</string>
++    <string>Mavericks Prospero</string>
+     <key>CFBundlePackageType</key>
+     <string>APPL</string>
+     <key>CFBundleShortVersionString</key>
+     <string>@PROJECT_VERSION@</string>
++    <key>CFBundleVersion</key>
++    <string>@PROJECT_VERSION@</string>
+     <key>NSHighResolutionCapable</key>
+     <true/>
+     <key>NSSupportsAutomaticGraphicsSwitching</key>
+diff --git a/cmake/FetchGui.cmake b/cmake/FetchGui.cmake
+index 1317504..228cf53 100644
+--- a/cmake/FetchGui.cmake
++++ b/cmake/FetchGui.cmake
+@@ -72,7 +72,7 @@ else()
+   set(prospero_freetype Freetype::Freetype)
+ endif()
+ 
+-if(NOT WIN32 AND PROSPERO_DEPS STREQUAL "FETCH")
++if(NOT WIN32 AND PROSPERO_DEPS STREQUAL "FETCH" AND NOT PROSPERO_SDL3_LOCAL)
+   fetch_content_bundled(SDL3 sdl3)
+   # A fix of its own to the macOS clipboard, downloaded or bundled, for
+   # macOS alone: only it compiles that file, and elsewhere a bundled
+diff --git a/src/gui_sdl.cpp b/src/gui_sdl.cpp
+index 6431938..844e8cf 100644
+--- a/src/gui_sdl.cpp
++++ b/src/gui_sdl.cpp
+@@ -84,8 +84,10 @@
+ extern "C" void *objc_getClass(char const *);
+ extern "C" void *sel_registerName(char const *);
+ extern "C" void  objc_msgSend();
++#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 101400
+ extern "C" void *NSAppearanceNameAqua;      // NSString *
+ extern "C" void *NSAppearanceNameDarkAqua;
++#endif
+ 
+ // Whether the window's view takes the click that activates it, as the
+ // click-through hint makes SDL answer AppKit.
+@@ -1364,7 +1366,6 @@ static void macliprace(SDL_Window *w, GuiEvent *ge)
+ // active app (macnofront); an empty menu bar; the Dock's icon and the
+ // tray's menu do nothing. Synthetic input, which the checklist pushes
+ // into SDL's queue, is unaffected.
+-extern "C" void *NSPasteboardNameGeneral;  // NSString *
+ static void *macownpb;    // the private pasteboard, retained, or null
+ static void *macownwas;   // generalPasteboard's own implementation
+ static i64   macownmark[2];  // change counts at GEV_CLIPOWN's mark
+@@ -1419,7 +1420,7 @@ static i64 macrealcount()
+ {
+     void *pool = objc_autoreleasePoolPush();
+     void *pb   = objcsend<void *>(objc_getClass("NSPasteboard"), "pasteboardWithName:",
+-                                  NSPasteboardNameGeneral);
++                                  nsstring("NSGeneralPboard"));
+     i64   n    = pb && pb!=macownpb ? objcsend<i64>(pb, "changeCount") : -1;
+     objc_autoreleasePoolPop(pool);
+     return n;
+@@ -2589,6 +2590,10 @@ static b32 os_guitheme(Os *os, b32 dark)
+         return 0;
+     }
+     #ifdef __APPLE__
++    #if __MAC_OS_X_VERSION_MAX_ALLOWED < 101400
++    (void)dark;
++    return 0;  // Mavericks has no dark window-frame appearance
++    #else
+     if (p->framedark == dark) {
+         return 1;
+     }
+@@ -2608,6 +2613,7 @@ static b32 os_guitheme(Os *os, b32 dark)
+     send(win, sel_registerName("setAppearance:"), look);
+     p->framedark = dark;
+     return 1;
++    #endif
+     #else
+     return 0;  // the window manager's
+     #endif
+@@ -2919,6 +2925,7 @@ static i64 os_guidiskfree(Os *, Arena scratch, Str path)
+ }
+ 
+ #ifdef __APPLE__
++#include <pthread/qos.h>
+ // Interactive QoS, which the scheduler keeps on the performance cores:
+ // a worker left on an efficiency core holds up every barrier.
+ static void os_guithreadfast(Os *)
+diff --git a/src/main_desktop_macos.cpp b/src/main_desktop_macos.cpp
+index edf5162..19c4870 100644
+--- a/src/main_desktop_macos.cpp
++++ b/src/main_desktop_macos.cpp
+@@ -64,6 +64,7 @@
+ #include <time.h>
+ #include <unistd.h>
+ #undef assert  // the system's, from <assert.h>: base.cpp has its own
++#undef check   // the 10.9 SDK's AssertMacros.h: the self-test has check()
+ #include "base.cpp"
+ #include "wide.cpp"
+ #include "png.cpp"
+@@ -693,7 +694,14 @@ static b32 granted(Dk *dk, i32 perm)
+     } else if (dk->allow & perm) {
+         return 1;
+     }
+-    return perm==PERM_SCREEN ? CGPreflightScreenCaptureAccess() : AXIsProcessTrusted();
++    if (perm == PERM_SCREEN) {
++        #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 101500
++        return CGPreflightScreenCaptureAccess();
++        #else
++        return 1;  // Mavericks predates Screen Recording permission
++        #endif
++    }
++    return AXIsProcessTrusted();
+ }
+ 
+ // Whether a permission is there, else the reason why not.
+@@ -739,7 +747,9 @@ static b32 dk_access(Dk *dk, Buf *b, b32 ask)
+         if (!ok && ask && !(dk->deny & perms[i])) {
+             // Each shows the system's prompt, or opens the settings
+             if (perms[i] == PERM_SCREEN) {
++                #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 101500
+                 CGRequestScreenCaptureAccess();
++                #endif
+             } else {
+                 void const *k[] = {kAXTrustedCheckOptionPrompt};
+                 void const *v[] = {kCFBooleanTrue};
+@@ -1489,8 +1499,8 @@ static b32 dk_wheel(Dk *dk, i32 notches)
+     if (!needperm(dk, PERM_AX)) {
+         return 0;
+     }
+-    return post(CGEventCreateScrollWheelEvent2(0, kCGScrollEventUnitLine, 1,
+-                                               notches*3, 0, 0));
++    return post(CGEventCreateScrollWheelEvent(0, kCGScrollEventUnitLine, 1,
++                                              notches*3));
+ }
+ 
+ static i32 dk_dragstep(Dk *)
+@@ -1764,8 +1774,12 @@ static u32 spawnprog(Dk *dk, Arena scratch, Slice<Str> argv)
+     sigemptyset(&none);
+     posix_spawnattr_setsigdefault(&attr, &all);
+     posix_spawnattr_setsigmask(&attr, &none);
+-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGDEF |
+-                             POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT);
++    short flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK |
++                  POSIX_SPAWN_CLOEXEC_DEFAULT;
++    #ifdef POSIX_SPAWN_SETSID
++    flags |= POSIX_SPAWN_SETSID;
++    #endif
++    posix_spawnattr_setflags(&attr, flags);
+     pid_t pid = 0;
+     i32   err = posix_spawnp(&pid, v[0], &fa, &attr, v, environ);
+     posix_spawn_file_actions_destroy(&fa);
+diff --git a/src/main_posix.cpp b/src/main_posix.cpp
+index 5cd55ac..42c01eb 100644
+--- a/src/main_posix.cpp
++++ b/src/main_posix.cpp
+@@ -1867,8 +1867,15 @@ static Pty openpty(PtySize z)
+         fcntl(r.master, F_SETFD, FD_CLOEXEC);
+     }
+     #endif
+-    b32 ok = r.master>=0 && !grantpt(r.master) && !unlockpt(r.master) &&
+-             !ptsname_r(r.master, name, sizeof(name));
++    b32 ok = r.master>=0 && !grantpt(r.master) && !unlockpt(r.master);
++    #ifdef __APPLE__
++    if (ok) {
++        char *slave = ptsname(r.master);
++        ok = slave && strlcpy(name, slave, sizeof(name)) < sizeof(name);
++    }
++    #else
++    ok = ok && !ptsname_r(r.master, name, sizeof(name));
++    #endif
+     if (ok) {
+         r.slave = open(name, O_RDWR|O_NOCTTY|O_CLOEXEC);
+         ok = r.slave >= 0;
+diff --git a/src/test/gemma_test.cpp b/src/test/gemma_test.cpp
+index e3d6399..c1fcc75 100644
+--- a/src/test/gemma_test.cpp
++++ b/src/test/gemma_test.cpp
+@@ -323,7 +323,12 @@ static void test_gemmaattend(Test *t)
+         Buf b(&a, 32);
+         print(&b, "gemma.attend.");
+         print(&b, full ? Str("full") : Str("sliding"));
+-        expect(t, finish(&b), istr(&a, same && gmtclose(ref, g->hidden, (iz)n*qw, 1e-5f)), "1");
++        #if defined(__APPLE__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ <= 1090
++        f32 tol = 2e-5f;  // Mavericks' expf is less accurate than newer libm
++        #else
++        f32 tol = 1e-5f;
++        #endif
++        expect(t, finish(&b), istr(&a, same && gmtclose(ref, g->hidden, (iz)n*qw, tol)), "1");
+ 
+         // Each token's keys split in uneven parts, some outside its
+         // window, all heads at once, then joined, as decode does
+@@ -345,7 +350,7 @@ static void test_gemmaattend(Test *t)
+         b = Buf(&a, 32);
+         print(&b, "gemma.attend.split.");
+         print(&b, full ? Str("full") : Str("sliding"));
+-        expect(t, finish(&b), istr(&a, gmtclose(ref, split, (iz)n*qw, 1e-5f)), "1");
++        expect(t, finish(&b), istr(&a, gmtclose(ref, split, (iz)n*qw, tol)), "1");
+     }
+ }
+ 
