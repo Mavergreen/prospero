@@ -10,6 +10,7 @@ grep -q 'Mavergreen/mavericks-vm@v1' "$f" || fail "release has no real Mavericks
 grep -q 'needs: \[version-check, build, vm-test, scan\]' "$f" || fail "publish does not wait for version, VM acceptance and key scan"
 grep -q 'release-version.sh.*--product prospero' "$f" || fail "release does not use the declared version scheme"
 grep -q 'check-release-version.sh.*--product prospero' "$f" || fail "release does not gate its derived version"
+grep -q 'name: required (release)' "$f" || fail "release has no aggregate required check"
 grep -q 'release-notes.sh' "$f" || fail "release does not use shared notes"
 grep -q 'check-artifact-conformance.sh' "$f" || fail "release does not check artifact conformance"
 grep -q 'assert-tree-clean.sh.*--record' "$f" || fail "release does not record the pre-build tree"

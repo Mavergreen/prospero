@@ -219,3 +219,13 @@ jobs:
     uses: Mavergreen/shipyard/.github/workflows/retry-release.yml@v1
     with: { version: "${{ needs.version-check.outputs.version }}" }
 
+  required:
+    name: required (release)
+    if: always()
+    needs: [version-check, build, vm-test, scan, publish, retry]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Mavergreen/shipyard/.github/actions/required-gate@v1
+        with:
+          needs: ${{ toJSON(needs) }}
+
