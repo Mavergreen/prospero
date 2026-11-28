@@ -18,6 +18,7 @@
 ## Conformance deviations
 
 - macos-runner:release.yml:build: upstream's bundle build uses Apple's codesign for stable privacy-grant identities; exit: a Shipyard portable ad-hoc signer
+- no-standalone:prospero: the app requires the installed SDL3 product, so only the package can enforce its runtime prerequisite
 
 ## Build and runtime verification
 
