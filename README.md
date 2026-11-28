@@ -1,5 +1,8 @@
 # Prospero for Mavericks
 
+**This README has not been read or edited by a human yet.** Its next release waits until
+a human has.
+
 [Prospero](https://github.com/skeeto/prospero) is an AI workspace that keeps
 agents, notes, terminals, files, and desktop automation together. This product
 builds the community edition for Mac OS X 10.9 Mavericks and installs it as
