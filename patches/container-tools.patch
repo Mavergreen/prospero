@@ -1,0 +1,29 @@
+diff --git a/src/container.cpp b/src/container.cpp
+--- a/src/container.cpp
++++ b/src/container.cpp
+@@ -111,6 +111,9 @@ static CtrRuntime ctrfind(Os *os, Arena *perm, Arena scratch, Str setting, Str pat
+                                                                 : Str{};
+         return r;
+     }
++    #ifdef __APPLE__
++    path = concat(&scratch, path, ":/usr/local/mavergreen/bin");
++    #endif
+     if (!HOST_WINDOWS) {
+         path = concat(&scratch, path, ":/usr/local/bin:/opt/homebrew/bin:"
+                       "/Applications/Docker.app/Contents/Resources/bin:"
+diff --git a/src/test/container_test.cpp b/src/test/container_test.cpp
+--- a/src/test/container_test.cpp
++++ b/src/test/container_test.cpp
+@@ -33,4 +33,12 @@ static void test_container(Test *t)
++    #ifdef __APPLE__
++    os_write(v.os, a, "/usr/local/mavergreen/bin/docker", "x");
++    os_write(v.os, a, "/usr/local/bin/docker", "x");
++    rt = ctrfind(v.os, &a, v.scratch, "auto", "/usr/bin:/bin");
++    expect(t, "ctrfind Container Tools from Finder", rt.path, "/usr/local/mavergreen/bin/docker");
++    rt = ctrfind(v.os, &a, v.scratch, "auto", "/d/bin:/usr/bin:/bin");
++    expect(t, "ctrfind PATH before Container Tools", rt.path, docker);
++    #endif
+     // The command that makes one
+     Ctr c = {};
+     c.name    = "p-0011aabb";
+     c.runtime = "docker";
