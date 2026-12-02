@@ -16,7 +16,7 @@ pin() {
   awk -v wanted="$2" '
     function clean(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     /FetchContent_Declare[ \t]*\(/ {
-      active=1; name=""; url=""; hash=""
+      active=1; name=""; urls=""; hash=""; reading_urls=0
       s=$0; sub(/^.*FetchContent_Declare[ \t]*\(/, "", s); s=clean(s)
       if (s != "") { split(s, a, /[ \t]+/); name=a[1] }
       next
@@ -24,10 +24,16 @@ pin() {
     active {
       s=$0; sub(/[ \t]*#.*/, "", s); s=clean(s)
       if (name == "" && s != "" && s != ")") { split(s, a, /[ \t]+/); name=a[1] }
-      if (s ~ /^URL[ \t]+https?:/ && url == "") { split(s, a, /[ \t]+/); url=a[2] }
+      if (s ~ /^URL[ \t]+/) { sub(/^URL[ \t]+/, "", s); reading_urls=1 }
+      if (reading_urls && s ~ /^https?:\/\//) {
+        count=split(s, a, /[ \t]+/)
+        for (i=1; i<=count && a[i] ~ /^https?:\/\//; i++) urls=urls "\n" a[i]
+        next
+      }
+      reading_urls=0
       if (s ~ /^URL_HASH[ \t]+SHA256=/) { sub(/^URL_HASH[ \t]+SHA256=/, "", s); hash=s }
       if (s == ")") {
-        if (name == wanted && url != "" && hash != "") { print url "|" hash; found=1 }
+        if (name == wanted && urls != "" && hash != "") { print hash urls; found=1 }
         active=0
       }
     }
@@ -35,11 +41,26 @@ pin() {
   ' "$1"
 }
 
+fetch_dependency() {
+  record="$(pin "$1" "$2")" || { echo "fetch-deps: no complete $2 pin in $1" >&2; return 1; }
+  printf '%s\n' "$record" | {
+    IFS= read -r hash
+    while IFS= read -r url; do
+      if shipyard_fetch_verified "$url" "$hash" "$DL" "$3"; then
+        printf '%s\n' "$hash"
+        return 0
+      fi
+      # Transport failures may use the next declared mirror. A bad hash is fatal.
+      [ -n "$shipyard_fetch_why" ] || return 1
+      printf 'fetch-deps: %s: %s\n' "$url" "$shipyard_fetch_why" >&2
+    done
+    return 1
+  }
+}
+
 archive() {
   _fd_name=$1; _fd_file=$2; _fd_decl=$3
-  _fd_record="$(pin "$_fd_file" "$_fd_decl")" || { echo "fetch-deps: no complete $_fd_decl pin in $_fd_file" >&2; exit 1; }
-  _fd_url=${_fd_record%%|*}; _fd_hash=${_fd_record#*|}
-  shipyard_fetch_verified "$_fd_url" "$_fd_hash" "$DL" "$_fd_name.archive"
+  _fd_hash="$(fetch_dependency "$_fd_file" "$_fd_decl" "$_fd_name.archive")"
   _fd_unpack="$(mktemp -d "${TMPDIR:-/tmp}/prospero-$_fd_name.XXXXXX")"
   tar -xf "$DL/$_fd_name.archive" -C "$_fd_unpack"
   set -- "$_fd_unpack"/*
@@ -56,9 +77,7 @@ archive mbedtls "$SRC/cmake/FetchNet.cmake" mbedtls
 archive cpp-httplib "$SRC/cmake/FetchNet.cmake" cpp-httplib
 archive unabashed "$SRC/cmake/FetchUnabashed.cmake" unabashed
 sh "$SHIPYARD/apply_patches.sh" "$SRC/deps/unabashed" "$ROOT/patches/unabashed" >&2
-_fd_record="$(pin "$SRC/cmake/FetchWuffs.cmake" wuffs)" || { echo "fetch-deps: no complete wuffs pin" >&2; exit 1; }
-_fd_url=${_fd_record%%|*}; _fd_hash=${_fd_record#*|}
-shipyard_fetch_verified "$_fd_url" "$_fd_hash" "$DL" wuffs-v0.4.c
+_fd_hash="$(fetch_dependency "$SRC/cmake/FetchWuffs.cmake" wuffs wuffs-v0.4.c)"
 mkdir "$SRC/deps/wuffs"
 cp "$DL/wuffs-v0.4.c" "$SRC/deps/wuffs/"
 printf 'wuffs=%s\n' "$_fd_hash" >> "$SRC/deps/pins.txt"
