@@ -50,7 +50,7 @@ fetch_dependency() {
         printf '%s\n' "$hash"
         return 0
       fi
-      # Transport failures may use the next declared mirror. A bad hash is fatal.
+      # spec: Shipyard's mavericks_fetch.sh sets this reason only on download failure.
       [ -n "$shipyard_fetch_why" ] || return 1
       printf 'fetch-deps: %s: %s\n' "$url" "$shipyard_fetch_why" >&2
     done
