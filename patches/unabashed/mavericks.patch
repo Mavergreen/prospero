@@ -1,0 +1,24 @@
+diff --git a/src/posix.cpp b/src/posix.cpp
+--- a/src/posix.cpp
++++ b/src/posix.cpp
+@@ -1261,6 +1261,10 @@ static i32 trispawn(SpawnPlan *p, Arena scratch, pid_t *out)
+ {
+     if (p->rlimits || !spawnable(p)) return -1;
+     if constexpr (LIBMODE) {
++        #ifndef POSIX_SPAWN_SETSID
++        // Use forkspawn's setsid() when spawn cannot start a new session.
++        if (lib_ownsession()) return -1;
++        #endif
+         if (p->umask >= 0) return -1;
+     }
+     for (i32 sig = 1; sig < NSIG; sig++) {
+@@ -1292,7 +1296,9 @@ static i32 trispawn(SpawnPlan *p, Arena scratch, pid_t *out)
+         if constexpr (LIBMODE) {
+             sigemptyset(&none);  // not the host thread's
+             mask = &none;
++            #ifdef POSIX_SPAWN_SETSID
+             if (lib_ownsession()) flags |= POSIX_SPAWN_SETSID;
++            #endif
+         }
+         posix_spawnattr_setsigmask(&at, mask);
+         sigset_t dfl;

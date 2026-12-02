@@ -14,16 +14,16 @@ index d67f7fd..7b46102 100644
    if(NOT PROSPERO_GUI)
      message(FATAL_ERROR "the itch edition is a GUI build")
    endif()
-@@ -289,6 +289,9 @@ else()
+@@ -305,6 +305,9 @@ else()
    endif()
  endif()
  target_link_libraries(prospero PRIVATE prospero_core_flags wuffs)
 +if(APPLE AND PROSPERO_GUI)
 +  target_link_libraries(prospero PRIVATE "-framework AppKit")
 +endif()
- if(WIN32)
-   # A zero PE timestamp, as w64devkit's ld writes by default, rather than
-   # the link time, so the same sources link the same program with any
+ if(PROSPERO_UNABASHED)
+   # Built as the core is: ASan in Debug (it annotates its fibers), and
+   # GCC without IPA bit propagation (see prospero_core_flags). Never in
 @@ -346,10 +349,15 @@ if(APPLE)
    else()
      set(prospero_signopts --timestamp=none)
