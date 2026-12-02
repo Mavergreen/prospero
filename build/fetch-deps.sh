@@ -54,6 +54,8 @@ archive md4c "$SRC/cmake/FetchGui.cmake" md4c
 archive freetype "$SRC/cmake/FetchGui.cmake" freetype
 archive mbedtls "$SRC/cmake/FetchNet.cmake" mbedtls
 archive cpp-httplib "$SRC/cmake/FetchNet.cmake" cpp-httplib
+archive unabashed "$SRC/cmake/FetchUnabashed.cmake" unabashed
+sh "$SHIPYARD/apply_patches.sh" "$SRC/deps/unabashed" "$ROOT/patches/unabashed" >&2
 _fd_record="$(pin "$SRC/cmake/FetchWuffs.cmake" wuffs)" || { echo "fetch-deps: no complete wuffs pin" >&2; exit 1; }
 _fd_url=${_fd_record%%|*}; _fd_hash=${_fd_record#*|}
 shipyard_fetch_verified "$_fd_url" "$_fd_hash" "$DL" wuffs-v0.4.c

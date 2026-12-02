@@ -3,7 +3,7 @@
 | Ingredient | Pinned in | Renovate | On a bump |
 |---|---|---|---|
 | Prospero source (own upstream) | `UPSTREAM_VERSION`, archive digest in `components/prospero/sha256` | stable `skeeto/prospero` GitHub releases; pins bot writes the digest | release `-mavericks.1` |
-| Prospero's bundled ImGui, md4c, FreeType, mbedTLS, cpp-httplib, and Wuffs sources | URL and SHA-256 declarations inside the verified Prospero source | moves with Prospero upstream | release `-mavericks.1` |
+| Prospero's bundled ImGui, md4c, FreeType, mbedTLS, cpp-httplib, Unabashed, and Wuffs sources | URL and SHA-256 declarations inside the verified Prospero source | moves with Prospero upstream | release `-mavericks.1` |
 | Mavergreen SDL3 shared library and headers | `components/sdl3/version` | `Mavergreen/sdl3` releases | packaging-only release |
 | clang22 toolchain, with Recaulk linked by its clang.cfg | `components/clang22/version` | `Mavergreen/clang-22` releases | packaging-only release |
 | MacOSX10.9 SDK, CMake modules, compatibility and packaging guards | `Mavergreen/shipyard@v1` | GitHub Actions tag | follows Shipyard; no local pin moves |
