@@ -1,0 +1,267 @@
+diff --git a/src/gemma.cpp b/src/gemma.cpp
+index e3fcb2f..014b7da 100644
+--- a/src/gemma.cpp
++++ b/src/gemma.cpp
+@@ -9,9 +9,9 @@
+ // which is also the output layer, to int8. The per-layer table stays in
+ // the file, read a row at a time.
+ //
+-// The kernels come in three builds, chosen at load by what the processor
+-// has (gmisa): AVX2 with FMA and F16C on x86-64, NEON with the dot
+-// product instructions on arm64, and a plain one that the unit tests
++// The kernels come in four builds, chosen at load by what the processor
++// has (gmisa): AVX2 with FMA and F16C on x86-64, SSSE3 on x86-64 before
++// AVX2, NEON with the dot product instructions on arm64, and a plain one that the unit tests
+ // compare them with, too slow for use. A pool of workers runs each pass
+ // (gmrun), every worker its share of every step, with a barrier between.
+ //
+@@ -22,6 +22,7 @@
+ #  include <immintrin.h>
+ #  define GM_X86 1
+ #  define GM_TAVX2 __attribute__((target("avx2,fma,f16c")))
++#  define GM_TSSSE3 __attribute__((target("ssse3")))
+ #elif defined(__aarch64__)
+ #  include <arm_neon.h>
+ #  define GM_ARM 1
+@@ -70,6 +71,7 @@ enum {
+     GM_SCALAR,  // the reference, for tests
+     GM_AVX2,
+     GM_NEONDOT,
++    GM_SSSE3,   // x86-64 before AVX2, back to the Core 2
+ };
+ 
+ // A matrix of rows (outputs) by cols (inputs): q4_0 rearranged by
+@@ -650,6 +652,173 @@ GM_TAVX2 static void mixavx2(f32 *out, f32 *p, f32 *vals, i32 first, i32 n,
+     }
+ }
+ 
++// Kernels: SSSE3, for x86-64 before AVX2. The AVX2 kernels' arithmetic
++// at half their width: no FMA, and no F16C, so the scales convert in
++// SSE2 (gmhalf4), once per block and shared by a tile's tokens.
++
++// Four IEEE halves to floats: the bits moved into a float's place and
++// rebiased by a multiply, which handles zero and subnormals too. Never
++// infinity or NaN, which no scale is.
++GM_TSSSE3 static GM_INLINE __m128 gmhalf4(u16 *h)
++{
++    __m128i x = _mm_unpacklo_epi16(_mm_loadl_epi64((__m128i *)h), _mm_setzero_si128());
++    __m128i sign = _mm_slli_epi32(_mm_and_si128(x, _mm_set1_epi32(0x8000)), 16);
++    __m128i bits = _mm_slli_epi32(_mm_and_si128(x, _mm_set1_epi32(0x7fff)), 13);
++    __m128  mag  = _mm_mul_ps(_mm_castsi128_ps(bits), _mm_set1_ps(5.192296858534828e+33f));  // 2^112
++    return _mm_or_ps(mag, _mm_castsi128_ps(sign));
++}
++
++GM_TSSSE3 static GM_INLINE void q4ssse3group(
++    GmMat *m, f32 *out, iz ldo, i8 *in, f32 *insc, iz t0, i32 ntok, iz g)
++{
++    enum { TILE = 4 };
++    iz   width  = m->cols, blocks = width/32, groups = width/64;
++    u8  *packed = m->data + g*blocks*128;
++    u16 *scales = m->scales + g*blocks*8;
++    i8  *input  = in + t0*width;
++    f32 *inscale = insc + t0*groups;
++    __m128 lsum[TILE], hsum[TILE];
++    for (i32 t = 0; t < ntok; t++) {
++        lsum[t] = hsum[t] = _mm_setzero_ps();
++    }
++    for (iz b = 0; b < blocks; b++) {
++        __m128i ldot[TILE], hdot[TILE];
++        for (i32 t = 0; t < ntok; t++) {
++            ldot[t] = hdot[t] = _mm_setzero_si128();
++        }
++        for (i32 c = 0; c < 8; c++) {
++            __m128i p  = _mm_loadu_si128((__m128i *)(packed + b*128 + c*16));
++            __m128i wl = _mm_sub_epi8(_mm_and_si128(p, _mm_set1_epi8(15)), _mm_set1_epi8(8));
++            __m128i wh = _mm_sub_epi8(_mm_and_si128(_mm_srli_epi16(p, 4), _mm_set1_epi8(15)),
++                                      _mm_set1_epi8(8));
++            __m128i sl = _mm_abs_epi8(wl);
++            __m128i sh = _mm_abs_epi8(wh);
++            for (i32 t = 0; t < ntok; t++) {
++                i32 four;
++                copybytes(&four, input + t*width + b*32 + c*4, 4);
++                __m128i x = _mm_set1_epi32(four);
++                ldot[t] = _mm_add_epi16(ldot[t], _mm_maddubs_epi16(sl, _mm_sign_epi8(x, wl)));
++                hdot[t] = _mm_add_epi16(hdot[t], _mm_maddubs_epi16(sh, _mm_sign_epi8(x, wh)));
++            }
++        }
++        __m128 lsc = gmhalf4(scales + b*8);
++        __m128 hsc = gmhalf4(scales + b*8 + 4);
++        __m128i one = _mm_set1_epi16(1);
++        for (i32 t = 0; t < ntok; t++) {
++            __m128 s = _mm_set1_ps(inscale[t*groups + b/2]);
++            __m128 dl = _mm_cvtepi32_ps(_mm_madd_epi16(ldot[t], one));
++            __m128 dh = _mm_cvtepi32_ps(_mm_madd_epi16(hdot[t], one));
++            lsum[t] = _mm_add_ps(lsum[t], _mm_mul_ps(dl, _mm_mul_ps(lsc, s)));
++            hsum[t] = _mm_add_ps(hsum[t], _mm_mul_ps(dh, _mm_mul_ps(hsc, s)));
++        }
++    }
++    for (i32 t = 0; t < ntok; t++) {
++        _mm_storeu_ps(out + (t0+t)*ldo + g*8,     lsum[t]);
++        _mm_storeu_ps(out + (t0+t)*ldo + g*8 + 4, hsum[t]);
++    }
++}
++
++GM_TSSSE3 static void q4ssse3(GmMat *m, f32 *out, iz ldo, i8 *in, f32 *insc,
++                             i32 ntok, iz g0, iz g1)
++{
++    i32 t = 0;
++    for (; t+4 <= ntok; t += 4) {
++        for (iz g = g0; g < g1; g++) {
++            q4ssse3group(m, out, ldo, in, insc, t, 4, g);
++        }
++    }
++    for (; t < ntok; t++) {
++        for (iz g = g0; g < g1; g++) {
++            q4ssse3group(m, out, ldo, in, insc, t, 1, g);
++        }
++    }
++}
++
++GM_TSSSE3 static void i8ssse3(GmMat *m, f32 *out, iz ldo, i8 *in, f32 *insc,
++                             i32 ntok, iz b0, iz b1)
++{
++    iz width = m->cols, groups = width/64;
++    __m128i one = _mm_set1_epi16(1);
++    for (iz blk = b0; blk < b1; blk++) {
++        i8 *packed = (i8 *)m->data + blk*16*width;
++        for (i32 t0 = 0; t0 < ntok; t0 += 4) {
++            i32 rows = ntok-t0<4 ? ntok-t0 : 4;
++            for (i32 quarter = 0; quarter < 4; quarter++) {
++                __m128 result[4] = {};
++                for (iz g = 0; g < groups; g++) {
++                    __m128i dot[4] = {};
++                    for (i32 c = 0; c < 16; c++) {
++                        __m128i w = _mm_loadu_si128((__m128i *)(packed + g*1024 + c*64 + quarter*16));
++                        __m128i size = _mm_abs_epi8(w);
++                        for (i32 r = 0; r < rows; r++) {
++                            i32 four;
++                            copybytes(&four, in + (t0+r)*width + g*64 + c*4, 4);
++                            __m128i a = _mm_sign_epi8(_mm_set1_epi32(four), w);
++                            dot[r] = _mm_add_epi32(dot[r], _mm_madd_epi16(
++                                _mm_maddubs_epi16(size, a), one));
++                        }
++                    }
++                    u16 *h = m->scales + (blk*groups + g)*16 + quarter*4;
++                    __m128 scale = gmhalf4(h);
++                    for (i32 r = 0; r < rows; r++) {
++                        __m128 s = _mm_mul_ps(scale, _mm_set1_ps(insc[(t0+r)*groups + g]));
++                        result[r] = _mm_add_ps(result[r], _mm_mul_ps(_mm_cvtepi32_ps(dot[r]), s));
++                    }
++                }
++                for (i32 r = 0; r < rows; r++) {
++                    _mm_storeu_ps(out + (t0+r)*ldo + blk*16 + quarter*4, result[r]);
++                }
++            }
++        }
++    }
++}
++
++GM_TSSSE3 static void scoresssse3(f32 *scores, f32 *q, f32 *keys, i32 first,
++                                 i32 n, i32 mask, i32 hd, iz stride)
++{
++    for (i32 i = 0; i < n; i++) {
++        f32   *key = keys + (iz)((first+i) & mask)*stride;
++        __m128 s0  = _mm_setzero_ps(), s1 = _mm_setzero_ps();
++        __m128 s2  = _mm_setzero_ps(), s3 = _mm_setzero_ps();
++        for (i32 j = 0; j < hd; j += 16) {
++            s0 = _mm_add_ps(s0, _mm_mul_ps(_mm_loadu_ps(q+j),    _mm_loadu_ps(key+j)));
++            s1 = _mm_add_ps(s1, _mm_mul_ps(_mm_loadu_ps(q+j+4),  _mm_loadu_ps(key+j+4)));
++            s2 = _mm_add_ps(s2, _mm_mul_ps(_mm_loadu_ps(q+j+8),  _mm_loadu_ps(key+j+8)));
++            s3 = _mm_add_ps(s3, _mm_mul_ps(_mm_loadu_ps(q+j+12), _mm_loadu_ps(key+j+12)));
++        }
++        __m128 s4 = _mm_add_ps(_mm_add_ps(s0, s1), _mm_add_ps(s2, s3));
++        s4 = _mm_add_ps(s4, _mm_movehl_ps(s4, s4));
++        s4 = _mm_add_ss(s4, _mm_shuffle_ps(s4, s4, 1));
++        scores[i] = _mm_cvtss_f32(s4);
++    }
++}
++
++GM_TSSSE3 static void mixssse3(f32 *out, f32 *p, f32 *vals, i32 first, i32 n,
++                              i32 mask, i32 hd, iz stride)
++{
++    for (i32 j = 0; j < hd; j += 32) {
++        __m128 sum[8] = {};
++        for (i32 i = 0; i < n; i++) {
++            f32   *v = vals + (iz)((first+i) & mask)*stride + j;
++            __m128 w = _mm_set1_ps(p[i]);
++            for (i32 u = 0; u < 8; u++) {
++                sum[u] = _mm_add_ps(sum[u], _mm_mul_ps(w, _mm_loadu_ps(v + u*4)));
++            }
++        }
++        for (i32 u = 0; u < 8; u++) {
++            _mm_storeu_ps(out + j + u*4, sum[u]);
++        }
++    }
++}
++
++// x86-64 with SSSE3: every x86-64 Mac but the first Core 2 Duos' few.
++static b32 gmhasssse3()
++{
++    u32 a, b, c, d;
++    __asm__ ("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1), "c"(0));
++    return c>>9 & 1;
++}
++
+ // x86-64 with AVX2, FMA and F16C, and an OS that saves the AVX state.
+ static b32 gmhasavx2()
+ {
+@@ -845,7 +1014,7 @@ static void mixneon(f32 *out, f32 *p, f32 *vals, i32 first, i32 n,
+ static i32 gmisa(b32 armdot)
+ {
+     #if GM_X86
+-    return gmhasavx2() ? GM_AVX2 : GM_SCALAR;
++    return gmhasavx2() ? GM_AVX2 : gmhasssse3() ? GM_SSSE3 : GM_SCALAR;
+     #elif GM_ARM && defined(__APPLE__)
+     return GM_NEONDOT;  // every Apple processor has it
+     #elif GM_ARM
+@@ -861,6 +1030,7 @@ static GmKern gmkern(i32 isa)
+     switch (isa) {
+     #if GM_X86
+     case GM_AVX2: k = {q4avx2, i8avx2, scoresavx2, mixavx2}; break;
++    case GM_SSSE3: k = {q4ssse3, i8ssse3, scoresssse3, mixssse3}; break;
+     #endif
+     #if GM_ARM
+     case GM_NEONDOT: k = {q4dot, i8dot, scoresneon, mixneon}; break;
+@@ -2459,6 +2629,7 @@ static Gemma *gmdevload(Os *os, Arena *perm, Arena scratch, Str path, i32 ctx)
+     print(&b, " ms, ");
+     print(&b, (i64)pool->n);
+     print(&b, isa==GM_AVX2 ? Str(" threads, AVX2") :
++              isa==GM_SSSE3 ? Str(" threads, SSSE3") :
+               isa==GM_NEONDOT ? Str(" threads, NEON dot") : Str(" threads, scalar"));
+     MemStat ms = os_memstat(os, scratch);
+     print(&b, ", commit ");
+diff --git a/src/builtin.cpp b/src/builtin.cpp
+index 84aea01..a65d1a5 100644
+--- a/src/builtin.cpp
++++ b/src/builtin.cpp
+@@ -379,7 +379,7 @@ static Str blload(Builtin *b, BlCall *c, Arena scratch)
+     i32 isa = gmisa(os_guiarmdot(os));
+     if (isa == GM_SCALAR) {
+         return "This computer's processor can't run the built-in model, which "
+-               "needs AVX2 (x86-64) or the dot product instructions (arm64).";
++               "needs SSSE3 (x86-64) or the dot product instructions (arm64).";
+     }
+     i64 ram = os_guiram(os);
+     if (ram && ram<((i64)BL_MINRAM<<30) - ((i64)256<<20)) {
+@@ -1311,7 +1311,7 @@ static void blfetchthread(void *arg)
+ static Str blcannot(Gui *g)
+ {
+     if (gmisa(os_guiarmdot(g->os)) == GM_SCALAR) {
+-        return "its processor lacks AVX2 (x86-64) or the dot product "
++        return "its processor lacks SSSE3 (x86-64) or the dot product "
+                "instructions (arm64)";
+     }
+     i64 ram = os_guiram(g->os);
+diff --git a/docs/configuration.md b/docs/configuration.md
+index f4394e3..eee6c9f 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -210,7 +210,7 @@ Its file, 3.3 GB, is downloaded once, from Hugging Face, into the state
+ directory's `models` folder (the first-run card's Download, or the
+ endpoint's page in Settings), its SHA-256 checked. It is free and
+ private, but slow, and far less capable than a service's models: for
+-trying Prospero. It takes a processor with AVX2 (x86-64) or the dot
++trying Prospero. It takes a processor with SSSE3 (x86-64; AVX2 is faster) or the dot
+ product instructions (arm64, every Apple processor), and 6 GB of
+ memory. The engine relays its calls to the window, as it relays a thin
+ remote's to this computer, so a session on it waits, paused, while no
