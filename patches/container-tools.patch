@@ -14,7 +14,11 @@ diff --git a/src/container.cpp b/src/container.cpp
 diff --git a/src/test/container_test.cpp b/src/test/container_test.cpp
 --- a/src/test/container_test.cpp
 +++ b/src/test/container_test.cpp
-@@ -33,4 +33,12 @@ static void test_container(Test *t)
+@@ -29,8 +29,16 @@ static void test_container(Test *t)
+     rt = ctrfind(v.os, &a, v.scratch, "/u/bin/podman", "");
+     expect(t, "ctrfind path", concat(&a, rt.name, concat(&a, ":", rt.path)),
+            "podman:/u/bin/podman");
+ 
 +    #ifdef __APPLE__
 +    os_write(v.os, a, "/usr/local/mavergreen/bin/docker", "x");
 +    os_write(v.os, a, "/usr/local/bin/docker", "x");
