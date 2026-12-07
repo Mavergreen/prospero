@@ -19,6 +19,10 @@
 - clang22: components/clang22/version
 - sdl3: components/sdl3/version
 
+## Trust
+
+- trust: none: no TLS
+
 ## Conformance deviations
 
 - no-standalone:prospero: an archive would bundle SDL3 beside the app, but the pkg derived from it moves the app to /Applications, where nothing in the derivation's three steps can point it back at the required sdl3 product's library, and an archive binary may not load from a Mavergreen prefix; exit: shipyard's derivation gains a way for a relocated app to find a required product's dylib (queued in shipyard)
