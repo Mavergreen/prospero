@@ -21,7 +21,7 @@
 
 ## Trust
 
-- trust: deviates: its in-process TLS (mbedtls, through upstream's FetchNet) is not verified against the keychain union, with no trust test of its own (shipyard QUEUE 219 part 3)
+- trust: deviates: its in-process TLS (mbedtls, through upstream's FetchNet) takes the keychain's verdict alone (patches/sectrust-recaulk.patch; on 10.9 the keychain holds ca-certs' roots and denials, tested by tests/trust-on-target.sh), not the keychain union with ca-certs' bundle; it stays deviates until shipyard's trust harness covers it (QUEUE 219 part 3)
 
 ## Conformance deviations
 
