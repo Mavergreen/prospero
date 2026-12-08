@@ -188,6 +188,13 @@ jobs:
           set -eu
           SDLV="$(tr -d '[:space:]' < components/sdl3/version)"
           sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" sdl3 "$SDLV" "sdl3-$SDLV.pkg" dist
+      - name: Fetch the latest ca-certs package, a require with no floor
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -eu
+          CAV="$(gh release view -R Mavergreen/ca-certs --json tagName --jq .tagName)"
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" ca-certs "$CAV" "ca-certs-$CAV.pkg" dist
+          printf '%s\n' "$CAV" > dist/ca-certs-version
       - name: Install and launch Prospero on Mac OS X 10.9
         uses: Mavergreen/mavericks-vm@v1
         env:
@@ -205,11 +212,14 @@ jobs:
             if [ -x /usr/local/bin/mavergreen ]; then
               [ ! -f /usr/local/mavergreen/prospero/mavergreen.plist ] || sudo /usr/local/bin/mavergreen uninstall prospero
               [ ! -f /usr/local/mavergreen/sdl3/mavergreen.plist ] || sudo /usr/local/bin/mavergreen uninstall sdl3
+              [ ! -f /usr/local/mavergreen/ca-certs/mavergreen.plist ] || sudo /usr/local/bin/mavergreen uninstall ca-certs
             fi
             sudo installer -pkg "dist/sdl3-$SDLV.pkg" -target /
+            sudo installer -pkg "dist/ca-certs-$(cat dist/ca-certs-version).pkg" -target /
             sudo installer -pkg "dist/prospero-$PROSPERO_FULL_VERSION.pkg" -target /
             /usr/local/bin/mavergreen check
             sh tests/cross-on-target.sh cross-tests/prospero-cross-tests
+            sh tests/trust-on-target.sh cross-tests/prospero-cross-tests
             sh tests/on-target.sh "$PROSPERO_FULL_VERSION"
             sh build/launch-updater.sh
 

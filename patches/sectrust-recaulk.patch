@@ -1,0 +1,118 @@
+diff --git a/src/http_httplib.cpp b/src/http_httplib.cpp
+index ab42111..a4b326e 100644
+--- a/src/http_httplib.cpp
++++ b/src/http_httplib.cpp
+@@ -37,6 +37,7 @@
+ #include <stddef.h>
+ #ifdef __APPLE__
+ #  include <dlfcn.h>
++#  include <mbedtls/base64.h>
+ #endif
+ 
+ // Shared with main_posix.cpp, which declares the same layout.
+@@ -117,6 +118,11 @@ static void edgembedtls(httplib::Client *cli, Edge *e)
+ // frameworks would cost each one about a millisecond.
+ using CFRef = void const *;  // any CoreFoundation or Security object
+ 
++// Mavericks: Security has no SecTrustEvaluateWithError before 10.14, so
++// the dlsym below finds none there. The executable links Recaulk's, which
++// this reference pulls in, and which evaluates with the system's trust.
++extern "C" bool SecTrustEvaluateWithError(CFRef, CFRef *) __attribute__((weak_import));
++
+ enum : unsigned {
+     CF_UTF8 = 0x08000100,  // kCFStringEncodingUTF8
+ };
+@@ -134,6 +140,13 @@ struct EdgeSec {
+     int           (*setanchors)(CFRef, CFRef);
+     bool          (*evaluate)(CFRef, CFRef *);
+     void const     *arraycb;  // &kCFTypeArrayCallBacks
++    bool            old;      // Security lacks SecTrustEvaluateWithError
++    long          (*arraycount)(CFRef);
++    CFRef         (*arrayget)(CFRef, long);
++    unsigned char const *(*databytes)(CFRef);
++    long          (*datalen)(CFRef);
++    int           (*copyanchors)(CFRef *);
++    CFRef         (*certdata)(CFRef);
+ };
+ 
+ static CFRef edgeanchors;  // tests only: in place of the system's
+@@ -165,6 +178,16 @@ static EdgeSec *edgesec()
+         s.trustnew   = (int (*)(CFRef, CFRef, CFRef *))dlsym(sec, "SecTrustCreateWithCertificates");
+         s.setanchors = (int (*)(CFRef, CFRef))dlsym(sec, "SecTrustSetAnchorCertificates");
+         s.evaluate   = (bool (*)(CFRef, CFRef *))dlsym(sec, "SecTrustEvaluateWithError");
++        if (!s.evaluate) {
++            s.evaluate = SecTrustEvaluateWithError;  // Recaulk's, or null
++            s.old      = true;
++        }
++        s.arraycount  = (long (*)(CFRef))dlsym(cf, "CFArrayGetCount");
++        s.arrayget    = (CFRef (*)(CFRef, long))dlsym(cf, "CFArrayGetValueAtIndex");
++        s.databytes   = (unsigned char const *(*)(CFRef))dlsym(cf, "CFDataGetBytePtr");
++        s.datalen     = (long (*)(CFRef))dlsym(cf, "CFDataGetLength");
++        s.copyanchors = (int (*)(CFRef *))dlsym(sec, "SecTrustCopyAnchorCertificates");
++        s.certdata    = (CFRef (*)(CFRef))dlsym(sec, "SecCertificateCopyData");
+         ok = s.datanew && s.arraynew && s.strnew && s.strget && s.errdesc &&
+              s.release && s.arraycb && s.certnew && s.sslpolicy &&
+              s.trustnew && s.setanchors && s.evaluate;
+@@ -230,6 +253,47 @@ static std::string edgetrust(EdgeSec *s, mbedtls_x509_crt const *chain,
+     return why;
+ }
+ 
++// The system's anchors as PEM, those mbedTLS can read, or empty: on a
++// macOS older than 10.14, mbedTLS's own anchors. It finds none on such a
++// system, which has no /etc/ssl/cert.pem, and refuses a handshake
++// without any, after the system's verdict
++// (MBEDTLS_ERR_SSL_CA_CHAIN_REQUIRED). They only let the handshake go
++// on: the system still decides, at the leaf.
++static std::string edgeanchorpem(EdgeSec *s)
++{
++    std::string pem;
++    CFRef anchors = nullptr;
++    if (!s->arraycount || !s->arrayget || !s->databytes || !s->datalen ||
++            !s->copyanchors || !s->certdata || s->copyanchors(&anchors) || !anchors) {
++        return pem;
++    }
++    for (long i = 0, n = s->arraycount(anchors); i < n; i++) {
++        CFRef data = s->certdata(s->arrayget(anchors, i));
++        if (!data) {
++            continue;
++        }
++        // Only those mbedTLS reads: cpp-httplib takes none if any fails
++        size_t len = (size_t)s->datalen(data), olen = 0;
++        mbedtls_x509_crt one;
++        mbedtls_x509_crt_init(&one);
++        bool readable = !mbedtls_x509_crt_parse_der(&one, s->databytes(data), len);
++        mbedtls_x509_crt_free(&one);
++        std::string b64(4*((len+2)/3) + 1, '\0');
++        if (readable && !mbedtls_base64_encode((unsigned char *)&b64[0], b64.size(), &olen,
++                                   s->databytes(data), len)) {
++            pem += "-----BEGIN CERTIFICATE-----\n";
++            for (size_t j = 0; j < olen; j += 64) {
++                pem.append(b64, j, olen-j<64 ? olen-j : 64);
++                pem += '\n';
++            }
++            pem += "-----END CERTIFICATE-----\n";
++        }
++        s->release(data);
++    }
++    s->release(anchors);
++    return pem;
++}
++
+ // Have the system decide on the server's chain, once mbedTLS reaches the
+ // leaf (depth 0), after the rest, whose verdicts give way to this one.
+ // The leaf comes first in the list of what the server sent. A name that
+@@ -242,6 +306,14 @@ static void edgeverify(httplib::Client *cli, Edge *e)
+         edgembedtls(cli, e);
+         return;
+     }
++    if (s->old) {
++        static std::string    pem;
++        static std::once_flag once;
++        std::call_once(once, [s] { pem = edgeanchorpem(s); });
++        if (!pem.empty()) {
++            cli->load_ca_cert_store(pem.data(), pem.size());
++        }
++    }
+     std::string host = cli->host();
+     cli->set_server_certificate_verifier([s, e, host](httplib::tls::VerifyContext const &v) {
+         if (v.depth > 0) {

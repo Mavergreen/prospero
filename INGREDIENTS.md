@@ -25,6 +25,8 @@
 
 ## Conformance deviations
 
+- debt:patches/sectrust-recaulk.patch: upstream finds SecTrustEvaluateWithError by dlsym on Security's handle, which has none before 10.14, so on 10.9 every HTTPS server was untrusted; the patch falls back to a direct weak reference, which links Recaulk's back-fill and takes the keychain's verdict (roots from ca-certs, a requires; no revocation check, as Safari on 10.9); exit: shipyard QUEUE 253, Recaulk answering dlsym for its back-fills and clang22 force-linking them
+- debt:patches/sectrust-recaulk.patch: mbedTLS refuses a handshake with no anchors configured even after the verifier accepts, and a Mac before 10.14 has no /etc/ssl/cert.pem, so on such a Mac the patch hands it the keychain's anchors, those it can read; they only let the handshake go on, the keychain still decides; exit: upstream loads trust anchors from the keychain when /etc/ssl/cert.pem is absent
 - no-standalone:prospero: an archive would bundle SDL3 beside the app, but the pkg derived from it moves the app to /Applications, where nothing in the derivation's three steps can point it back at the required sdl3 product's library, and an archive binary may not load from a Mavergreen prefix; exit: shipyard's derivation gains a way for a relocated app to find a required product's dylib (queued in shipyard)
 
 ## Build and runtime verification

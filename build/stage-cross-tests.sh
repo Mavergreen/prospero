@@ -11,7 +11,7 @@ MAVERICKS_ROOT=$ROOT; export MAVERICKS_ROOT
 SRC="$(prospero_source_dir)"
 rm -rf "$OUT"
 mkdir -p "$OUT/bin"
-for rel in prospero_test prospero_fonttest prospero-desktop-test ariel/ariel_test ariel/ariel_fuzzcheck; do
+for rel in prospero_test prospero_fonttest prospero-desktop-test prospero_edgetest ariel/ariel_test ariel/ariel_fuzzcheck; do
   [ -x "$BUILD/$rel" ] || { echo "stage-cross-tests: missing $BUILD/$rel" >&2; exit 1; }
   cp "$BUILD/$rel" "$OUT/bin/${rel##*/}"
 done

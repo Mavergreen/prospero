@@ -31,7 +31,7 @@ cp -R "$APP" "$ROOT/Applications/Mavericks Prospero.app"
 cp "$(prospero_source_dir)/UNLICENSE" "$TREE/share/doc/prospero/UNLICENSE.prospero"
 find "$ROOT" -name '._*' -delete
 sh "$SHIPYARD/stage_product.sh" --stage "$ROOT" --product prospero --name "Prospero for Mavericks" \
-  --version "$V" --scripts-out "$work/scripts" --updater-app "$UPDATER" --requires "sdl3>=$SDLV" >&2
+  --version "$V" --scripts-out "$work/scripts" --updater-app "$UPDATER" --requires "sdl3>=$SDLV" --requires ca-certs >&2
 sh "$SHIPYARD/build_component_pkg.sh" --root "$ROOT" --identifier dev.mavergreen.prospero \
   --version "$V" --install-location / --scripts "$work/scripts" --out "$work/prospero-component.pkg" >&2
 mkdir -p "$OUTDIR"
