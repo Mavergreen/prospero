@@ -21,7 +21,7 @@
 
 ## Trust
 
-- trust: none: no TLS
+- trust: deviates: its in-process TLS (mbedtls, through upstream's FetchNet) is not verified against the keychain union, with no trust test of its own (shipyard QUEUE 219 part 3)
 
 ## Conformance deviations
 
