@@ -37,7 +37,6 @@ kill -0 "$pid" 2>/dev/null || { echo "FAIL: Calculator (pid $pid) is not running
 trap 'kill "$pid" 2>/dev/null; rm -rf "$t"' EXIT INT TERM
 echo "PASS: run started Calculator.app as pid $pid"
 
-# raise: what is frontmost is the second column of 'list active'
 front() { "$H" list active 2>/dev/null | awk -F'\t' '$5 != "Dock" { print $2; exit }'; }
 if ! "$H" access | grep -q '^accessibility.granted'; then
   echo "SKIP: raise and input -- the helper lacks Accessibility"; exit 0
@@ -50,8 +49,7 @@ else
   echo "PASS: raise brought Calculator to the front"
 fi
 
-# --serve, as Prospero runs it: frames of a little-endian u32 length and
-# NUL-ended arguments; a reply is a u32 length, a status byte, then text
+# spec: upstream src/deskhelp.cpp -- --serve's frames, a u32 length then NUL-ended arguments
 frame() {
   body="$(printf '%s\\000' "$@")"
   n="$(printf "$body" | wc -c | tr -d ' ')"
@@ -92,7 +90,7 @@ got="$(copied "$W")"
 [ "$got" = "Hello from Prospero" ] || { echo "FAIL: typed text copies back as '$got'"; exit 1; }
 echo "PASS: type: the document holds what was typed"
 
-# The ruler and toolbar put the first line at y 87; "from" spans x 36-56
+# platform: 10.9's TextEdit puts the first line at y 87, and "from" at x 36-56
 "$H" click "$W" 300 300 > /dev/null && "$H" dclick "$W" 45 87 > /dev/null \
   || { echo "FAIL: click, dclick"; exit 1; }
 got="$(copied "$W")"
