@@ -1,0 +1,156 @@
+diff --git a/src/main_desktop_macos.cpp b/src/main_desktop_macos.cpp
+index 3c81851..4ed2825 100644
+--- a/src/main_desktop_macos.cpp
++++ b/src/main_desktop_macos.cpp
+@@ -1366,8 +1366,32 @@ static b32 dk_activate(Dk *dk, DkWin *w)
+ 
+ // Capture
+ 
++static u8 *srgbpixels(Dk *, Arena *, CGImageRef, DkSize *);
++
++// Before ScreenCaptureKit's screenshots, by CGWindowListCreateImage,
++// which every macOS from 10.5 to 15.1 has. Found at run time, since
++// macOS 15's SDK no longer declares it.
++static u8 *oldcapture(Dk *dk, Arena *a, DkRect r, DkSize *size)
++{
++    typedef CGImageRef (*Capture)(CGRect, u32, u32, u32);
++    Capture capture = (Capture)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
++    if (!capture) {
++        dk->why = "screen capture needs macOS 15.2 or later (ScreenCaptureKit)";
++        return 0;
++    }
++    // Everything on screen (kCGWindowListOptionOnScreenOnly, below
++    // kCGNullWindowID) at the display's resolution (kCGWindowImageDefault)
++    CGImageRef img = capture(cgrect(r), 1, 0, 0);
++    if (!img) {
++        dk->why = "screen capture failed";
++        return 0;
++    }
++    return srgbpixels(dk, a, img, size);
++}
++
+ // The rectangle's pixels at the display's resolution, by ScreenCaptureKit
+-// (macOS 15.2), converted to sRGB as 32-bit BGRX.
++// (macOS 15.2), else by the window server (oldcapture), converted to sRGB
++// as 32-bit BGRX.
+ static u8 *dk_capture(Dk *dk, Arena *a, DkRect r, DkSize *size)
+ {
+     if (!needperm(dk, PERM_SCREEN)) {
+@@ -1382,8 +1406,7 @@ static u8 *dk_capture(Dk *dk, Arena *a, DkRect r, DkSize *size)
+     char const *path = "/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit";
+     id mgr = loadfw(&dk->sck, path) ? cls("SCScreenshotManager") : (id)0;
+     if (!responds(mgr, "captureImageInRect:completionHandler:")) {
+-        dk->why = "screen capture needs macOS 15.2 or later (ScreenCaptureKit)";
+-        return 0;
++        return oldcapture(dk, a, r, size);
+     }
+ 
+     void    *pool = objc_autoreleasePoolPush();
+@@ -1408,6 +1431,13 @@ static u8 *dk_capture(Dk *dk, Arena *a, DkRect r, DkSize *size)
+     }
+ 
+     CGImageRef img = w->image;
++    w->image = 0;
++    return srgbpixels(dk, a, img, size);
++}
++
++// The image's pixels converted to sRGB as 32-bit BGRX, the image released.
++static u8 *srgbpixels(Dk *dk, Arena *a, CGImageRef img, DkSize *size)
++{
+     iz         iw  = (iz)CGImageGetWidth(img);
+     iz         ih  = (iz)CGImageGetHeight(img);
+     u8        *px  = 0;
+@@ -1426,7 +1456,6 @@ static u8 *dk_capture(Dk *dk, Arena *a, DkRect r, DkSize *size)
+         CGColorSpaceRelease(srgb);
+     }
+     CGImageRelease(img);
+-    w->image = 0;
+     if (!px) {
+         dk->why = "screen capture failed: an image of no usable size";
+         return 0;
+@@ -1692,6 +1721,59 @@ static b32 isdir(Arena scratch, Str path)
+     return !hasnul(path) && !stat(cstr(&scratch, path), &st) && S_ISDIR(st.st_mode);
+ }
+ 
++// Before NSWorkspaceOpenConfiguration (macOS 10.15), the same by
++// launchApplicationAtURL:options:configuration:error: (10.6), which
++// answers once the application is launched.
++static u32 oldlaunchapp(Dk *dk, Arena, Str path, Slice<Str> args)
++{
++    // AppKit was loaded local (loadfw): its symbols only by its handle
++    void     *appkit  = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit",
++                               RTLD_LAZY|RTLD_LOCAL);
++    id const *argskey = appkit ? (id const *)dlsym(appkit,
++                                 "NSWorkspaceLaunchConfigurationArguments") : 0;
++    id ws = msg<id>(cls("NSWorkspace"), "sharedWorkspace");
++    if (!argskey || !*argskey ||
++            !responds(ws, "launchApplicationAtURL:options:configuration:error:")) {
++        dk->why = "cannot start applications: AppKit's NSWorkspace is missing";
++        return 0;
++    }
++    void       *pool = objc_autoreleasePoolPush();
++    CFStringRef cp   = newcfstr(path);
++    if (!cp) {
++        objc_autoreleasePoolPop(pool);
++        return 0;
++    }
++    id url = msg<id>(cls("NSURL"), "fileURLWithPath:", (id)cp);
++    CFRelease(cp);
++    id argv = msg<id>(cls("NSMutableArray"), "array");
++    for (iz i = 0; i < args.len; i++) {
++        CFStringRef s = newcfstr(args[i]);
++        if (s) {
++            msg<void>(argv, "addObject:", (id)s);
++            CFRelease(s);
++        }
++    }
++    id conf = msg<id>(cls("NSDictionary"), "dictionaryWithObject:forKey:", argv, *argskey);
++    id err  = 0;
++    // NSWorkspaceLaunchDefault without NSWorkspaceLaunchAsync
++    id app  = msg<id>(ws, "launchApplicationAtURL:options:configuration:error:",
++                      url, (uz)0, conf, &err);
++    i32  pid = app ? msg<i32>(app, "processIdentifier") : 0;
++    char why[256] = {};
++    if (!app) {
++        errcopy(why, countof(why), err);
++    }
++    objc_autoreleasePoolPop(pool);
++    if (!app) {
++        dk->why = failed(dk, "cannot start the application: ", why);
++        return 0;
++    } else if (pid <= 0) {
++        dk->why = "the application ended as soon as it started";
++        return 0;
++    }
++    return (u32)pid;
++}
++
+ // An application bundle, by LaunchServices, which starts it as the
+ // Finder would, apart from this process and the reaper that runs it, so
+ // it outlives both, as on Windows a program that leaves the job does.
+@@ -1699,9 +1781,11 @@ static b32 isdir(Arena scratch, Str path)
+ static u32 launchapp(Dk *dk, Arena scratch, Str path, Slice<Str> args)
+ {
+     char const *fw = "/System/Library/Frameworks/AppKit.framework/AppKit";
+-    if (!loadfw(&dk->appkit, fw) || !cls("NSWorkspaceOpenConfiguration")) {
++    if (!loadfw(&dk->appkit, fw)) {
+         dk->why = "cannot start applications: AppKit's NSWorkspace is missing";
+         return 0;
++    } else if (!cls("NSWorkspaceOpenConfiguration")) {
++        return oldlaunchapp(dk, scratch, path, args);
+     }
+     void       *pool = objc_autoreleasePoolPush();
+     CFStringRef cp   = newcfstr(path);
+@@ -1882,6 +1966,12 @@ static Dk *newdk(Region *r)
+                        dlsym(sky, "_SLPSSetFrontProcessWithOptions");
+         dk->postrec  = (i32 (*)(u32 *, u8 *))dlsym(sky, "SLPSPostEventRecordTo");
+         dk->wsfront  = (i32 (*)(u32 *))dlsym(sky, "_SLPSGetFrontProcess");
++    } else {
++        // Before SkyLight (macOS 10.14), the same calls in CoreGraphics
++        dk->setfront = (i32 (*)(u32 *, u32, u32))
++                       dlsym(RTLD_DEFAULT, "_CPSSetFrontProcessWithOptions");
++        dk->postrec  = (i32 (*)(u32 *, u8 *))dlsym(RTLD_DEFAULT, "CPSPostEventRecordTo");
++        dk->wsfront  = (i32 (*)(u32 *))dlsym(RTLD_DEFAULT, "_CPSGetFrontProcess");
+     }
+     b32 self    = 0;
+     Str resp    = responsible(dk, &dk->perm, &self);

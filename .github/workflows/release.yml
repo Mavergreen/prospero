@@ -209,6 +209,7 @@ jobs:
             sh tests/cross-on-target.sh cross-tests/prospero-cross-tests
             sh tests/trust-on-target.sh cross-tests/prospero-cross-tests
             sh tests/on-target.sh "$PROSPERO_FULL_VERSION"
+            sh tests/desktop-on-target.sh "/Applications/Mavericks Prospero.app/Contents/MacOS/prospero-desktop"
             sh build/launch-updater.sh
 
   scan:
