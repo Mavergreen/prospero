@@ -75,8 +75,6 @@ archive md4c "$SRC/cmake/FetchGui.cmake" md4c
 archive freetype "$SRC/cmake/FetchGui.cmake" freetype
 archive mbedtls "$SRC/cmake/FetchNet.cmake" mbedtls
 archive cpp-httplib "$SRC/cmake/FetchNet.cmake" cpp-httplib
-archive unabashed "$SRC/cmake/FetchUnabashed.cmake" unabashed
-sh "$SHIPYARD/apply_patches.sh" "$SRC/deps/unabashed" "$ROOT/patches/unabashed" >&2
 _fd_hash="$(fetch_dependency "$SRC/cmake/FetchWuffs.cmake" wuffs wuffs-v0.4.c)"
 mkdir "$SRC/deps/wuffs"
 cp "$DL/wuffs-v0.4.c" "$SRC/deps/wuffs/"
