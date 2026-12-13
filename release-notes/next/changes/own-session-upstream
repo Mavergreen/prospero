@@ -1,1 +1,0 @@
-Programs that Prospero starts still get a session of their own on Mavericks, now through Prospero's own code rather than a Mavergreen patch.
