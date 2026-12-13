@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d67f7fd..7b46102 100644
+index d402940..03fc8ad 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -40,9 +40,9 @@ set(PROSPERO_ENGINES_ZIP "" CACHE FILEPATH
@@ -14,17 +14,17 @@ index d67f7fd..7b46102 100644
    if(NOT PROSPERO_GUI)
      message(FATAL_ERROR "the itch edition is a GUI build")
    endif()
-@@ -305,6 +305,9 @@ else()
+@@ -288,6 +288,9 @@ else()
    endif()
  endif()
  target_link_libraries(prospero PRIVATE prospero_core_flags wuffs)
 +if(APPLE AND PROSPERO_GUI)
 +  target_link_libraries(prospero PRIVATE "-framework AppKit")
 +endif()
- if(PROSPERO_UNABASHED)
-   # Built as the core is: ASan in Debug (it annotates its fibers), and
-   # GCC without IPA bit propagation (see prospero_core_flags). Never in
-@@ -346,10 +349,15 @@ if(APPLE)
+ if(WIN32)
+   # A zero PE timestamp, as w64devkit's ld writes by default, rather than
+   # the link time, so the same sources link the same program with any
+@@ -345,10 +348,15 @@ if(APPLE)
    else()
      set(prospero_signopts --timestamp=none)
    endif()
@@ -41,7 +41,7 @@ index d67f7fd..7b46102 100644
              --sign ${PROSPERO_SIGN_IDENTITY} $<TARGET_FILE:prospero>
      VERBATIM
    )
-@@ -371,7 +379,7 @@ if(APPLE)
+@@ -370,7 +378,7 @@ if(APPLE)
    # A fixed identifier too, which the grants name when it runs as its
    # own responsible process, rather than one made from its file name
    add_custom_command(TARGET prospero-desktop POST_BUILD
@@ -50,7 +50,7 @@ index d67f7fd..7b46102 100644
              --identifier ${prospero_desktop_id}
              --sign ${prospero_sign} $<TARGET_FILE:prospero-desktop>
      VERBATIM
-@@ -395,7 +403,6 @@ if(APPLE AND PROSPERO_GUI)
+@@ -394,7 +402,6 @@ if(APPLE AND PROSPERO_GUI)
              Prospero.app/Contents/Resources
      COMMAND ${CMAKE_COMMAND} -E copy_if_different
              ${CMAKE_BINARY_DIR}/Info.plist Prospero.app/Contents/Info.plist
@@ -58,7 +58,7 @@ index d67f7fd..7b46102 100644
      COMMAND ${CMAKE_COMMAND} -E copy_if_different
              ${PROJECT_SOURCE_DIR}/assets/prospero.icns
              Prospero.app/Contents/Resources/prospero.icns
-@@ -403,7 +410,7 @@ if(APPLE AND PROSPERO_GUI)
+@@ -402,7 +409,7 @@ if(APPLE AND PROSPERO_GUI)
              $<TARGET_FILE:prospero-desktop> Prospero.app/Contents/MacOS/prospero-desktop
      COMMAND ${CMAKE_COMMAND} -E copy
              $<TARGET_FILE:prospero> Prospero.app/Contents/MacOS/prospero
@@ -87,7 +87,7 @@ index 52622b5..350a566 100644
      <true/>
      <key>NSSupportsAutomaticGraphicsSwitching</key>
 diff --git a/cmake/FetchGui.cmake b/cmake/FetchGui.cmake
-index 1317504..228cf53 100644
+index fa2eef2..f5f7638 100644
 --- a/cmake/FetchGui.cmake
 +++ b/cmake/FetchGui.cmake
 @@ -72,7 +72,7 @@ else()
@@ -100,10 +100,10 @@ index 1317504..228cf53 100644
    # A fix of its own to the macOS clipboard, downloaded or bundled, for
    # macOS alone: only it compiles that file, and elsewhere a bundled
 diff --git a/src/gui_sdl.cpp b/src/gui_sdl.cpp
-index 6431938..844e8cf 100644
+index 322b0b0..ba58a3f 100644
 --- a/src/gui_sdl.cpp
 +++ b/src/gui_sdl.cpp
-@@ -84,8 +84,10 @@
+@@ -87,8 +87,10 @@
  extern "C" void *objc_getClass(char const *);
  extern "C" void *sel_registerName(char const *);
  extern "C" void  objc_msgSend();
@@ -114,7 +114,7 @@ index 6431938..844e8cf 100644
  
  // Whether the window's view takes the click that activates it, as the
  // click-through hint makes SDL answer AppKit.
-@@ -1364,7 +1366,6 @@ static void macliprace(SDL_Window *w, GuiEvent *ge)
+@@ -1484,7 +1486,6 @@ static void macliprace(SDL_Window *w, GuiEvent *ge)
  // active app (macnofront); an empty menu bar; the Dock's icon and the
  // tray's menu do nothing. Synthetic input, which the checklist pushes
  // into SDL's queue, is unaffected.
@@ -122,7 +122,7 @@ index 6431938..844e8cf 100644
  static void *macownpb;    // the private pasteboard, retained, or null
  static void *macownwas;   // generalPasteboard's own implementation
  static i64   macownmark[2];  // change counts at GEV_CLIPOWN's mark
-@@ -1419,7 +1420,7 @@ static i64 macrealcount()
+@@ -1539,7 +1540,7 @@ static i64 macrealcount()
  {
      void *pool = objc_autoreleasePoolPush();
      void *pb   = objcsend<void *>(objc_getClass("NSPasteboard"), "pasteboardWithName:",
@@ -131,7 +131,7 @@ index 6431938..844e8cf 100644
      i64   n    = pb && pb!=macownpb ? objcsend<i64>(pb, "changeCount") : -1;
      objc_autoreleasePoolPop(pool);
      return n;
-@@ -2589,6 +2590,10 @@ static b32 os_guitheme(Os *os, b32 dark)
+@@ -2721,6 +2722,10 @@ static b32 os_guitheme(Os *os, b32 dark)
          return 0;
      }
      #ifdef __APPLE__
@@ -142,7 +142,7 @@ index 6431938..844e8cf 100644
      if (p->framedark == dark) {
          return 1;
      }
-@@ -2608,6 +2613,7 @@ static b32 os_guitheme(Os *os, b32 dark)
+@@ -2740,6 +2745,7 @@ static b32 os_guitheme(Os *os, b32 dark)
      send(win, sel_registerName("setAppearance:"), look);
      p->framedark = dark;
      return 1;
@@ -150,7 +150,7 @@ index 6431938..844e8cf 100644
      #else
      return 0;  // the window manager's
      #endif
-@@ -2919,6 +2925,7 @@ static i64 os_guidiskfree(Os *, Arena scratch, Str path)
+@@ -3051,6 +3057,7 @@ static i64 os_guidiskfree(Os *, Arena scratch, Str path)
  }
  
  #ifdef __APPLE__
@@ -159,7 +159,7 @@ index 6431938..844e8cf 100644
  // a worker left on an efficiency core holds up every barrier.
  static void os_guithreadfast(Os *)
 diff --git a/src/main_desktop_macos.cpp b/src/main_desktop_macos.cpp
-index edf5162..19c4870 100644
+index af833a2..3c81851 100644
 --- a/src/main_desktop_macos.cpp
 +++ b/src/main_desktop_macos.cpp
 @@ -64,6 +64,7 @@
@@ -170,7 +170,7 @@ index edf5162..19c4870 100644
  #include "base.cpp"
  #include "wide.cpp"
  #include "png.cpp"
-@@ -693,7 +694,14 @@ static b32 granted(Dk *dk, i32 perm)
+@@ -696,7 +697,14 @@ static b32 granted(Dk *dk, i32 perm)
      } else if (dk->allow & perm) {
          return 1;
      }
@@ -186,7 +186,7 @@ index edf5162..19c4870 100644
  }
  
  // Whether a permission is there, else the reason why not.
-@@ -739,7 +747,9 @@ static b32 dk_access(Dk *dk, Buf *b, b32 ask)
+@@ -742,7 +750,9 @@ static b32 dk_access(Dk *dk, Buf *b, b32 ask)
          if (!ok && ask && !(dk->deny & perms[i])) {
              // Each shows the system's prompt, or opens the settings
              if (perms[i] == PERM_SCREEN) {
@@ -196,7 +196,7 @@ index edf5162..19c4870 100644
              } else {
                  void const *k[] = {kAXTrustedCheckOptionPrompt};
                  void const *v[] = {kCFBooleanTrue};
-@@ -1489,8 +1499,8 @@ static b32 dk_wheel(Dk *dk, i32 notches)
+@@ -1492,8 +1502,8 @@ static b32 dk_wheel(Dk *dk, i32 notches)
      if (!needperm(dk, PERM_AX)) {
          return 0;
      }
@@ -207,7 +207,7 @@ index edf5162..19c4870 100644
  }
  
  static i32 dk_dragstep(Dk *)
-@@ -1764,8 +1774,12 @@ static u32 spawnprog(Dk *dk, Arena scratch, Slice<Str> argv)
+@@ -1767,8 +1777,12 @@ static u32 spawnprog(Dk *dk, Arena scratch, Slice<Str> argv)
      sigemptyset(&none);
      posix_spawnattr_setsigdefault(&attr, &all);
      posix_spawnattr_setsigmask(&attr, &none);
@@ -223,10 +223,10 @@ index edf5162..19c4870 100644
      i32   err = posix_spawnp(&pid, v[0], &fa, &attr, v, environ);
      posix_spawn_file_actions_destroy(&fa);
 diff --git a/src/main_posix.cpp b/src/main_posix.cpp
-index 5cd55ac..42c01eb 100644
+index ecfb90d..fa2a0e3 100644
 --- a/src/main_posix.cpp
 +++ b/src/main_posix.cpp
-@@ -1867,8 +1867,15 @@ static Pty openpty(PtySize z)
+@@ -2136,8 +2136,15 @@ static Pty openpty(PtySize z)
          fcntl(r.master, F_SETFD, FD_CLOEXEC);
      }
      #endif
@@ -245,7 +245,7 @@ index 5cd55ac..42c01eb 100644
          r.slave = open(name, O_RDWR|O_NOCTTY|O_CLOEXEC);
          ok = r.slave >= 0;
 diff --git a/src/test/gemma_test.cpp b/src/test/gemma_test.cpp
-index e3d6399..c1fcc75 100644
+index 6e0d3c4..44fefef 100644
 --- a/src/test/gemma_test.cpp
 +++ b/src/test/gemma_test.cpp
 @@ -323,7 +323,12 @@ static void test_gemmaattend(Test *t)

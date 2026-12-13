@@ -1,0 +1,1 @@
+Prospero no longer has a built-in Bash: sessions run in the Mac's own shell, as Prospero 0.25.0 does everywhere.
