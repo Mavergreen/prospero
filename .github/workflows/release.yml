@@ -171,18 +171,13 @@ jobs:
         with: { name: prospero-cross-tests, path: cross-tests }
       - name: Unpack the cross-built tests
         run: tar -xf cross-tests/prospero-cross-tests.tar -C cross-tests
-      - name: Fetch the pinned SDL3 package
-        run: |
-          set -eu
-          SDLV="$(tr -d '[:space:]' < components/sdl3/version)"
-          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" sdl3 "$SDLV" "sdl3-$SDLV.pkg" dist
-      - name: Fetch the latest ca-certs package, a require with no floor
+      - name: Fetch the pinned SDL3 and the latest ca-certs, a require with no floor, with their requires
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           set -eu
+          SDLV="$(tr -d '[:space:]' < components/sdl3/version)"
           CAV="$(gh release view -R Mavergreen/ca-certs --json tagName --jq .tagName)"
-          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" ca-certs "$CAV" "ca-certs-$CAV.pkg" dist
-          printf '%s\n' "$CAV" > dist/ca-certs-version
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps "sdl3@$SDLV" "ca-certs@$CAV"
       - name: Install and launch Prospero on Mac OS X 10.9
         uses: Mavergreen/mavericks-vm@v1
         env:
@@ -195,15 +190,13 @@ jobs:
           run: |
             set -eu
             sw_vers
-            SDLV="$(tr -d '[:space:]' < components/sdl3/version)"
             sudo -n true || { echo "installer requires passwordless sudo"; exit 1; }
             if [ -x /usr/local/bin/mavergreen ]; then
               [ ! -f /usr/local/mavergreen/prospero/mavergreen.plist ] || sudo /usr/local/bin/mavergreen uninstall prospero
               [ ! -f /usr/local/mavergreen/sdl3/mavergreen.plist ] || sudo /usr/local/bin/mavergreen uninstall sdl3
               [ ! -f /usr/local/mavergreen/ca-certs/mavergreen.plist ] || sudo /usr/local/bin/mavergreen uninstall ca-certs
             fi
-            sudo installer -pkg "dist/sdl3-$SDLV.pkg" -target /
-            sudo installer -pkg "dist/ca-certs-$(cat dist/ca-certs-version).pkg" -target /
+            sh deps/install.sh || exit 1
             sudo installer -pkg "dist/prospero-$PROSPERO_FULL_VERSION.pkg" -target /
             /usr/local/bin/mavergreen check
             sh tests/cross-on-target.sh cross-tests/prospero-cross-tests
