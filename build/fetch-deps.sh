@@ -75,6 +75,8 @@ archive md4c "$SRC/cmake/FetchGui.cmake" md4c
 archive freetype "$SRC/cmake/FetchGui.cmake" freetype
 archive mbedtls "$SRC/cmake/FetchNet.cmake" mbedtls
 archive cpp-httplib "$SRC/cmake/FetchNet.cmake" cpp-httplib
+archive swashm "$SRC/cmake/FetchSwashm.cmake" swashm
+archive ariel "$SRC/cmake/FetchAriel.cmake" ariel
 _fd_hash="$(fetch_dependency "$SRC/cmake/FetchWuffs.cmake" wuffs wuffs-v0.4.c)"
 mkdir "$SRC/deps/wuffs"
 cp "$DL/wuffs-v0.4.c" "$SRC/deps/wuffs/"

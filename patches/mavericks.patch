@@ -245,29 +245,17 @@ index ecfb90d..fa2a0e3 100644
          r.slave = open(name, O_RDWR|O_NOCTTY|O_CLOEXEC);
          ok = r.slave >= 0;
 diff --git a/src/test/gemma_test.cpp b/src/test/gemma_test.cpp
-index 6e0d3c4..44fefef 100644
 --- a/src/test/gemma_test.cpp
 +++ b/src/test/gemma_test.cpp
-@@ -323,7 +323,12 @@ static void test_gemmaattend(Test *t)
-         Buf b(&a, 32);
-         print(&b, "gemma.attend.");
-         print(&b, full ? Str("full") : Str("sliding"));
--        expect(t, finish(&b), istr(&a, same && gmtclose(ref, g->hidden, (iz)n*qw, 1e-5f)), "1");
-+        #if defined(__APPLE__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ <= 1090
-+        f32 tol = 2e-5f;  // Mavericks' expf is less accurate than newer libm
-+        #else
-+        f32 tol = 1e-5f;
-+        #endif
-+        expect(t, finish(&b), istr(&a, same && gmtclose(ref, g->hidden, (iz)n*qw, tol)), "1");
- 
-         // Each token's keys split in uneven parts, some outside its
-         // window, all heads at once, then joined, as decode does
-@@ -345,7 +350,7 @@ static void test_gemmaattend(Test *t)
-         b = Buf(&a, 32);
-         print(&b, "gemma.attend.split.");
-         print(&b, full ? Str("full") : Str("sliding"));
--        expect(t, finish(&b), istr(&a, gmtclose(ref, split, (iz)n*qw, 1e-5f)), "1");
-+        expect(t, finish(&b), istr(&a, gmtclose(ref, split, (iz)n*qw, tol)), "1");
-     }
- }
- 
+@@ -244,7 +244,11 @@ static void test_gemmaattend(Test *t)
+     u64   rng = 7;
+     Gemma *g  = alloc<Gemma>(&a);
+     g->k      = gmkern(gmisa(1));
++    #if defined(__APPLE__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ <= 1090
++    f32    tol = gmisa(1)==GM_SCALAR ? 5e-5f : 2e-5f;  // Mavericks' expf is less accurate than newer libm
++    #else
+     f32    tol = gmisa(1)==GM_SCALAR ? 5e-5f : 1e-5f;  // plain: sums in one float
++    #endif
+     GmWork w  = {};
+     w.n       = 1;
+     w.scratch = alloc<f32>(&a, GM_SCRATCH);
