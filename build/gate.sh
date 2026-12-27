@@ -18,7 +18,7 @@ for bin in "$MAIN" "$HELPER"; do
   [ -z "$bad" ] || { printf 'gate: non-system dependencies in %s:\n%s\n' "$bin" "$bad" >&2; exit 1; }
 done
 $OTOOL -L "$MAIN" | grep -q '/usr/local/mavergreen/sdl3/lib/libSDL3.0.dylib' || { echo "gate: main executable does not use Mavergreen SDL3" >&2; exit 1; }
-for testbin in prospero_test prospero_fonttest prospero-desktop-test ariel/ariel_test ariel/ariel_fuzzcheck; do
+for testbin in prospero_test prospero_fonttest prospero-desktop-test _deps/ariel-build/ariel_test _deps/ariel-build/ariel_fuzzcheck; do
   [ -x "$BUILD/$testbin" ] || { echo "gate: cross-test binary is missing: $testbin" >&2; exit 1; }
 done
 if [ "$(uname -s)" = Darwin ]; then

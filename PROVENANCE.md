@@ -3,7 +3,7 @@
 The product builds the GitHub archive for Prospero's stable `v<version>` tag.
 `components/prospero/sha256` pins the archive before extraction. Prospero's own
 CMake declarations provide the URLs and SHA-256 values for ImGui, md4c,
-FreeType, mbedTLS, cpp-httplib, and Wuffs; `build/fetch-deps.sh` materializes
+FreeType, mbedTLS, cpp-httplib, Swashm, Ariel, and Wuffs; `build/fetch-deps.sh` materializes
 those exact inputs offline before CMake configures.
 
 `patches/mavericks.patch` is the zero-fuzz difference from pristine Prospero
